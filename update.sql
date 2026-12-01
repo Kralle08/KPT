@@ -1,9 +1,10 @@
--- KPT – Update vom 27.11.2026 (Stand: Nachmelden bis Donnerstag 18 Uhr, Gäste bis Freitag 12 Uhr,
+-- KPT – Update vom 01.12.2026 (Stand: Nachmelden bis Donnerstag 18 Uhr, Gäste bis Freitag 12 Uhr,
 -- Bewerten ab Freitag 12:30 Uhr,
 -- frühere Essen nachtragen, Teilnehmer von Hand eintragen,
 -- getrennte Einkaufsbeträge bei zwei Köchen, goldener Löffel ab 2027,
 -- Mitteilungen über Supabase, Reaktionen auf Fotos,
--- Erinnerung zum Bewerten Freitag 18 Uhr). Einmal im Supabase "SQL Editor" ausführen.
+-- Erinnerung zum Bewerten Freitag 18 Uhr,
+-- Vorfreude-Erinnerung Dienstag 19 Uhr). Einmal im Supabase "SQL Editor" ausführen.
 -- Bringt jede frühere Fassung der Datenbank auf den aktuellen Stand; mehrfaches Ausführen schadet nicht.
 
 alter table public.rsvps add column if not exists late boolean not null default false;
@@ -323,6 +324,20 @@ begin
                (case when m.title <> '' then 'Es gibt ' || m.title || ', ' else '' end)
                || koeche || case when m.cook2 is null then ' kocht' else ' kochen' end
                || '. Bitte bis heute 23:59 Uhr an- oder abmelden.',
+               'kpt-anmeldung'::text
+          from profiles p
+         where p.active and p.notify_friday and p.id not in (m.cook1, coalesce(m.cook2, m.cook1))
+           and not exists (select 1 from rsvps r where r.day = fri and r.user_id = p.id);
+    end if;
+
+    -- Dienstag ab 19 Uhr: Vorfreude-Erinnerung an alle, die noch nicht geantwortet haben
+    if extract(isodow from n) = 2 and n::time >= time '19:00'
+       and public.kpt_claim('dienstag:' || fri) then
+      return query
+        select p.id, 'KPT: Nicht mehr lang, dann ist schon wieder Freitag 🍽️'::text,
+               koeche || case when m.cook2 is null then ' kocht' else ' kochen' end
+               || case when m.title <> '' then ' ' || m.title else '' end
+               || '. Isst du mit? Kurz in der App an- oder abmelden.',
                'kpt-anmeldung'::text
           from profiles p
          where p.active and p.notify_friday and p.id not in (m.cook1, coalesce(m.cook2, m.cook1))

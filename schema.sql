@@ -636,6 +636,20 @@ begin
            and not exists (select 1 from rsvps r where r.day = fri and r.user_id = p.id);
     end if;
 
+    -- Dienstag ab 19 Uhr: Vorfreude-Erinnerung an alle, die noch nicht geantwortet haben
+    if extract(isodow from n) = 2 and n::time >= time '19:00'
+       and public.kpt_claim('dienstag:' || fri) then
+      return query
+        select p.id, 'KPT: Nicht mehr lang, dann ist schon wieder Freitag 🍽️'::text,
+               koeche || case when m.cook2 is null then ' kocht' else ' kochen' end
+               || case when m.title <> '' then ' ' || m.title else '' end
+               || '. Isst du mit? Kurz in der App an- oder abmelden.',
+               'kpt-anmeldung'::text
+          from profiles p
+         where p.active and p.notify_friday and p.id not in (m.cook1, coalesce(m.cook2, m.cook1))
+           and not exists (select 1 from rsvps r where r.day = fri and r.user_id = p.id);
+    end if;
+
     -- Donnerstag 7 bis 18 Uhr: Portionen an die Köche
     if extract(isodow from n) = 4 and n::time >= time '07:00' and n::time < time '18:00'
        and public.kpt_claim('donnerstag:' || fri) then
