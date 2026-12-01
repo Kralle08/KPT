@@ -336,7 +336,7 @@ begin
       return query
         select p.id, 'KPT: Nicht mehr lang, dann ist schon wieder Freitag 🍽️'::text,
                koeche || case when m.cook2 is null then ' kocht' else ' kochen' end
-               || case when m.title <> '' then ' ' || m.title else '' end
+               || case when m.title <> '' then ' „' || m.title || '“' else '' end
                || '. Isst du mit? Kurz in der App an- oder abmelden.',
                'kpt-anmeldung'::text
           from profiles p
