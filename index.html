@@ -478,6 +478,9 @@ function demoBackend() {
     async updateName(name) { members[0].name = name; },
     async setNotify(k, v) { members[0][k] = v; },
     getInvite: () => ok(invite),
+    pushOverview: () => ok(members.map((m, i) => ({ user_id: m.id, geraete: i % 5 === 3 ? 0 : 1 + (i === 0), arten: i % 3 ? "iPhone" : "Android",
+      zuletzt: new Date(Date.now() - (i % 4 === 1 ? 19 : i % 3) * 864e5).toISOString() }))),
+    testPush: () => ok(1),
     async setInvite(c) { invite = c; },
     async setMember(id, active, admin) { Object.assign(members.find(m => m.id === id), { active, is_admin: admin }); },
     async setPassword() { },
@@ -575,6 +578,8 @@ function liveBackend() {
     async deletePayment(id) { ok(await sb.from("payments").delete().eq("id", id)); },
     async savePush(endpoint, p256dh, auth) { ok(await sb.rpc("save_push", { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth })); },
     async dropPush(endpoint) { ok(await sb.rpc("drop_push", { p_endpoint: endpoint })); },
+    async pushOverview() { return ok(await sb.rpc("admin_push_overview")); },
+    async testPush(target) { return ok(await sb.rpc("test_push", target ? { target } : {})); },
     async rate(day, spoons, comment, gold = false, gold_reason = "") { ok(await sb.from("ratings").upsert({ day, user_id: uid, spoons, comment, gold, gold_reason }), "Bewerten kann nur, wer angemeldet war und nicht selbst gekocht hat."); },
     async addPhoto(day, blob) {
       const path = `${uid}/${day}-${Date.now()}.jpg`;
@@ -906,6 +911,23 @@ function sheetKasse() {
       ${p.created_by === me || S.me.is_admin ? `<button class="btn klein rot" data-act="zahlweg" data-id="${p.id}" aria-label="Zahlung löschen">Löschen</button>` : ""}</div>`).join("") : `<p style="margin:0;color:var(--grau)">Noch keine Zahlungen eingetragen.</p>`}</div>
     <p class="hinweis">Die Einkaufskosten eines Freitags werden nach Anmeldeschluss am Donnerstagabend auf alle Portionen verteilt. Gäste zählen bei dem Mitglied, das sie mitbringt. Wer kocht, bekommt gutgeschrieben, was er ausgelegt hat; bei zwei Köchen trägt jeder seinen eigenen Betrag ein.${offen ? ` Für ${offen} Essen fehlen noch die Einkaufskosten.` : ""}</p>`;
 }
+// Admin: wer bekommt Mitteilungen
+function pushUebersicht() {
+  if (!S.pushOv) return `<div class="block"><h3>Mitteilungen im Club</h3><p style="margin:0;color:var(--grau)">Wird geladen …</p></div>`;
+  const ov = new Map(S.pushOv.map(o => [o.user_id, o])), alle = activeMembers();
+  const tag = d => new Date(d).toLocaleDateString("de-DE", { day: "numeric", month: "numeric" });
+  const alt = d => d && Date.now() - new Date(d) > 7 * 864e5;
+  const zeilen = alle.map(m => ({ m, o: ov.get(m.id) || { geraete: 0 } }))
+    .sort((a, b) => (a.o.geraete ? 1 : 0) - (b.o.geraete ? 1 : 0) || (alt(b.o.zuletzt) ? 1 : 0) - (alt(a.o.zuletzt) ? 1 : 0) || a.m.name.localeCompare(b.m.name));
+  const an = zeilen.filter(z => z.o.geraete).length;
+  return `<div class="block"><h3>Mitteilungen im Club</h3>
+    <p style="margin:0 0 6px;color:var(--grau);font-size:14.5px"><b style="color:var(--tinte)">${an} von ${alle.length}</b> haben Mitteilungen auf einem Gerät eingeschaltet. „Zuletzt offen“ heißt: Dort wurde die App zuletzt geöffnet. Liegt das lange zurück, wurde sie meist neu installiert, und die Mitteilungen müssen dort neu eingeschaltet werden.</p>
+    ${zeilen.map(({ m, o }) => `<div class="stimme" style="align-items:center">${avatar(m, "s")}<div style="flex:1;min-width:0"><b>${esc(m.name)}</b><br>
+      <small style="color:${!o.geraete ? "var(--tomate)" : alt(o.zuletzt) ? "#9a6400" : "var(--gruen)"};font-weight:600">${!o.geraete ? "Kein Gerät eingeschaltet"
+        : `${esc(o.arten)}${o.geraete > 1 ? ` (${o.geraete} Geräte)` : ""}, zuletzt offen ${tag(o.zuletzt)}${alt(o.zuletzt) ? " – bitte neu einschalten lassen" : ""}`}</small>
+      ${m.notify_friday === false ? `<br><small style="color:var(--grau)">Freitags-Erinnerungen selbst ausgeschaltet</small>` : ""}</div>
+      ${o.geraete ? `<button class="btn klein hell" data-act="probe" data-id="${m.id}">Probe</button>` : ""}</div>`).join("")}</div>`;
+}
 function sheetProfil() {
   const admin = S.me.is_admin;
   return `<div class="leiste"><span>Profil und Mitglieder</span><button class="zu" data-act="zu" aria-label="Schließen">×</button></div>
@@ -919,7 +941,7 @@ function sheetProfil() {
     <div class="block"><h3>Mitteilungen</h3>
       ${B.demo ? "" : S.push === null
         ? `<p style="margin:0 0 12px;color:var(--grau)">Auf diesem Gerät sind Mitteilungen hier nicht möglich. Auf dem iPhone: die App zuerst über „Teilen“ zum Home-Bildschirm hinzufügen und von dort öffnen.</p>`
-        : `<div class="reihe" style="margin:0 0 12px"><button class="btn klein ${S.push ? "hell" : "senf"}" data-act="${S.push ? "pushaus" : "pushan"}">${S.push ? "Auf diesem Gerät ausschalten" : "Auf diesem Gerät einschalten"}</button></div>`}
+        : `<div class="reihe" style="margin:0 0 12px"><button class="btn klein ${S.push ? "hell" : "senf"}" data-act="${S.push ? "pushaus" : "pushan"}">${S.push ? "Auf diesem Gerät ausschalten" : "Auf diesem Gerät einschalten"}</button>${S.push ? `<button class="btn klein hell" data-act="probe">Probe-Mitteilung an mich</button>` : ""}</div>`}
       <p style="color:var(--grau);font-size:14.5px;margin:0 0 4px">Was möchtest du bekommen?</p>
       ${[["notify_friday", "Erinnerungen zum Freitag", "Dienstag 19 Uhr und Mittwoch 15 Uhr, falls du noch nicht geantwortet hast. Freitag 18 Uhr, falls du noch nicht bewertet hast. Als Koch: Donnerstag früh die Portionen, abends den Endstand."],
          ["notify_chat", "Neue Chatnachrichten", "Gebündelt, wenn mehrere kurz hintereinander schreiben."],
@@ -927,6 +949,7 @@ function sheetProfil() {
         <label style="display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--linie);cursor:pointer">
           <input type="checkbox" data-notify="${k}" ${S.me[k] !== false && (k !== "notify_photos" || S.me[k]) ? "checked" : ""} style="width:22px;height:22px;margin-top:2px;flex:none;accent-color:var(--emaille)">
           <span><b>${t}</b><br><small style="color:var(--grau)">${d}</small></span></label>`).join("")}</div>
+    ${admin ? pushUebersicht() : ""}
     ${admin ? `<div class="block"><h3>Einladungscode</h3><p style="color:var(--grau);font-size:14.5px">Neue Mitglieder registrieren sich in der App und geben diesen Code ein.</p>
       <form data-form="invite" style="display:flex;gap:10px"><input class="ein" style="margin:0" name="code" required minlength="4" value="${esc(S.invite ?? "")}" autocapitalize="characters"><button class="btn klein" style="min-height:48px">Ändern</button></form></div>` : ""}
     <div class="block"><h3>${activeMembers().length} Mitglieder</h3>${S.members.map(m => `<div class="stimme" style="align-items:center">${avatar(m, "s")}<div style="flex:1"><b>${esc(m.name)}</b>${m.is_admin ? ' <small style="color:var(--emaille);font-weight:700">Admin</small>' : ""}${m.active ? "" : ' <small style="color:var(--tomate);font-weight:700">pausiert</small>'}
@@ -957,7 +980,8 @@ function closeSheet() { S.sheet = null; S.draft = 0; S.goldDraft = false; S.cdra
 
 const ACT = {
   tab(el) { S.tab = el.dataset.tab; render(); if (S.tab !== "chat") window.scrollTo(0, 0); },
-  profil() { S.sheet = { type: "profil" }; render(); if (S.me.is_admin && S.invite === null) B.getInvite().then(c => { S.invite = c; if (S.sheet?.type === "profil") render(); }).catch(() => {}); },
+  profil() { S.sheet = { type: "profil" }; render();
+    if (S.me.is_admin) B.pushOverview().then(o => { S.pushOv = o; if (S.sheet?.type === "profil") render(); }).catch(() => { S.pushOv = []; }); if (S.me.is_admin && S.invite === null) B.getInvite().then(c => { S.invite = c; if (S.sheet?.type === "profil") render(); }).catch(() => {}); },
   open(el) { S.sheet = { type: "meal", day: el.dataset.day }; S.draft = 0; S.goldDraft = false; S.cdraft = S.rdraft = undefined; render(); },
   zu: closeSheet,
   "zu-aussen"(el, ev) { if (ev.target === el) closeSheet(); },
@@ -991,6 +1015,11 @@ const ACT = {
   },
   async pushan() { try { await pushOn(); toast("Erinnerungen sind eingeschaltet."); } catch (e) { toast(e.message || "Das hat nicht geklappt.", true); } render(); },
   async pushaus() { try { await pushOff(); toast("Erinnerungen sind ausgeschaltet."); } catch (e) { toast(e.message || "Das hat nicht geklappt.", true); } render(); },
+  probe(el) {
+    const id = el.dataset.id, wer = id ? member(id).name : null;
+    B.testPush(id || null).then(n => toast(n ? (wer ? `Probe an ${wer} geschickt (${n} ${n === 1 ? "Gerät" : "Geräte"}).` : "Probe geschickt. Sie sollte in wenigen Sekunden ankommen.") : "Kein Gerät gefunden, an das sie gehen könnte.", !n))
+      .catch(e => toast(e.message || "Das hat nicht geklappt.", true));
+  },
   pushspaeter() { store.set("kpt-push-spaeter", "1"); render(); },
   claim(el) {
     const day = el.dataset.day;

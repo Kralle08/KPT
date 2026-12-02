@@ -785,3 +785,57 @@ revoke execute on function public.kpt_claim(text), public.kpt_due_messages(), pu
   from public, anon, authenticated;
 
 select cron.schedule('kpt-mitteilungen', '* * * * *', 'select public.kpt_tick()');
+
+-- ---------- Mitteilungen: Übersicht für Admins und Probe-Mitteilung --------
+-- Wann die App auf einem Gerät zuletzt geöffnet wurde (wird bei jedem Start aufgefrischt)
+do $$ begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'push_subscriptions' and column_name = 'last_seen') then
+    alter table public.push_subscriptions add column last_seen timestamptz not null default now();
+    update public.push_subscriptions set last_seen = created_at;   -- bekannt ist nur die Anmeldung
+  end if;
+end $$;
+
+create or replace function public.save_push(p_endpoint text, p_p256dh text, p_auth text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_member() then raise exception 'Nur für Mitglieder.'; end if;
+  insert into push_subscriptions (endpoint, user_id, p256dh, auth, last_seen)
+  values (p_endpoint, auth.uid(), p_p256dh, p_auth, now())
+  on conflict (endpoint) do update
+    set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, last_seen = now();
+end $$;
+
+-- Admin: wer hat auf welchem Gerät Mitteilungen eingeschaltet
+create or replace function public.admin_push_overview()
+returns table (user_id uuid, geraete int, arten text, zuletzt timestamptz, angemeldet timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Nur für Admins.'; end if;
+  return query
+    select p.id, count(s.endpoint)::int,
+           string_agg(distinct case when s.endpoint like '%push.apple.com%' then 'iPhone'
+                                    when s.endpoint like '%fcm.googleapis.com%' then 'Android'
+                                    when s.endpoint like '%mozilla%' then 'Firefox'
+                                    when s.endpoint like '%windows%' then 'Windows'
+                                    else 'anderes Gerät' end, ', ') filter (where s.endpoint is not null),
+           max(s.last_seen), max(s.created_at)
+      from profiles p left join push_subscriptions s on s.user_id = p.id
+     group by p.id;
+end $$;
+
+-- Probe-Mitteilung: an sich selbst, als Admin auch an andere
+create or replace function public.test_push(target uuid default null) returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  t uuid := coalesce(target, auth.uid());
+begin
+  if not is_member() then raise exception 'Nur für Mitglieder.'; end if;
+  if t <> auth.uid() and not is_admin() then raise exception 'Nur für Admins.'; end if;
+  return public.kpt_send(jsonb_build_array(jsonb_build_object(
+    'user_id', t, 'title', 'KPT: Probe-Mitteilung',
+    'body', 'Wenn du das liest, kommen die Mitteilungen auf diesem Gerät an. 👍', 'tag', 'kpt-test')));
+end $$;
+
+revoke execute on function public.admin_push_overview(), public.test_push(uuid) from public, anon;
+grant execute on function public.admin_push_overview(), public.test_push(uuid) to authenticated;
