@@ -34,12 +34,12 @@ create table public.meals (
   check (cook2 is null or cook2 <> cook1)
 );
 
--- An- und Abmeldungen, mit bis zu 5 Gästen. "late" = nach Mittwoch geändert
+-- An- und Abmeldungen, mit beliebig vielen Gästen (technische Grenze 99). "late" = nach Mittwoch geändert
 create table public.rsvps (
   day     date not null check (extract(isodow from day) = 5),
   user_id uuid not null references public.profiles (id) on delete cascade,
   coming  boolean not null,
-  guests  smallint not null default 0 check (guests between 0 and 5),
+  guests  smallint not null default 0 constraint rsvps_guests_check check (guests between 0 and 99),
   late    boolean not null default false,
   primary key (day, user_id),
   check (coming or guests = 0)

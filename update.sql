@@ -1,10 +1,11 @@
--- KPT – Update vom 02.12.2026 (Stand: Nachmelden bis Donnerstag 18 Uhr, Gäste bis Freitag 12 Uhr,
+-- KPT – Update vom 08.12.2026 (Stand: Nachmelden bis Donnerstag 18 Uhr, Gäste bis Freitag 12 Uhr,
 -- Bewerten ab Freitag 12:30 Uhr,
 -- frühere Essen nachtragen, Teilnehmer von Hand eintragen,
 -- getrennte Einkaufsbeträge bei zwei Köchen, goldener Löffel ab 2027,
 -- Mitteilungen über Supabase, Reaktionen auf Fotos,
 -- Erinnerung zum Bewerten Freitag 18 Uhr,
--- Vorfreude-Erinnerung Dienstag 19 Uhr, Mitteilungs-Übersicht für Admins). Einmal im Supabase "SQL Editor" ausführen.
+-- Vorfreude-Erinnerung Dienstag 19 Uhr, Mitteilungs-Übersicht für Admins,
+-- Gäste ohne feste Obergrenze). Einmal im Supabase "SQL Editor" ausführen.
 -- Bringt jede frühere Fassung der Datenbank auf den aktuellen Stand; mehrfaches Ausführen schadet nicht.
 
 alter table public.rsvps add column if not exists late boolean not null default false;
@@ -562,3 +563,7 @@ end $$;
 
 revoke execute on function public.admin_push_overview(), public.test_push(uuid) from public, anon;
 grant execute on function public.admin_push_overview(), public.test_push(uuid) to authenticated;
+
+-- ---------- Gäste ohne feste Obergrenze (technische Grenze 99) ------------
+alter table public.rsvps drop constraint if exists rsvps_guests_check;
+alter table public.rsvps add constraint rsvps_guests_check check (guests between 0 and 99);

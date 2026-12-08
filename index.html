@@ -674,7 +674,7 @@ function rsvpBlock(day) {
       : open && !mine?.coming ? `<div class="rsvp" style="grid-template-columns:1fr"><button class="btn senf" data-act="rsvp" data-day="${day}" data-v="1">Noch nachmelden</button></div>` : ""}
     ${gOpen && mine?.coming ? `<div class="gaeste"><span>Gäste mitbringen</span>
       <button data-act="gast" data-day="${day}" data-d="-1" ${g ? "" : "disabled"} aria-label="Ein Gast weniger">−</button><b aria-live="polite">${g}</b>
-      <button data-act="gast" data-day="${day}" data-d="1" ${g < 5 ? "" : "disabled"} aria-label="Ein Gast mehr">+</button></div>` : ""}
+      <button data-act="gast" data-day="${day}" data-d="1" ${g < 99 ? "" : "disabled"} aria-label="Ein Gast mehr">+</button></div>` : ""}
     <p class="frist ${open ? "" : "dicht"}">${soft ? `An- und Abmelden bis Mittwoch, ${fmtFrist(day)}, 23:59 Uhr`
       : open ? (mine?.coming && !cook ? "Du bist dabei. Absagen geht nach Mittwoch nicht mehr. Die Zahl deiner Gäste kannst du bis Freitag 12 Uhr ändern." : cook ? "Nachmelden geht bis Donnerstag 18 Uhr, Gäste lassen sich bis Freitag 12 Uhr ändern." : "Die Frist war Mittwoch. Nachmelden geht noch bis Donnerstag 18 Uhr.")
       : `Anmeldung geschlossen${cook ? "" : mine ? (mine.coming ? " – du bist dabei" : " – du bist abgemeldet") : " – du hast nicht geantwortet"}${gOpen && mine?.coming ? ". Die Zahl deiner Gäste kannst du noch bis Freitag 12 Uhr ändern." : ""}`}</p>
@@ -1002,7 +1002,7 @@ const ACT = {
     run("rsvp", () => B.setRsvp(day, v, v ? myRsvp(day)?.guests || 0 : 0), v ? (softOpen(day) ? "Du bist angemeldet." : "Du bist nachgemeldet.") : "Du bist abgemeldet.");
   },
   gast(el) {
-    const day = el.dataset.day, g = Math.max(0, Math.min(5, (myRsvp(day)?.guests || 0) + +el.dataset.d));
+    const day = el.dataset.day, g = Math.max(0, Math.min(99, (myRsvp(day)?.guests || 0) + +el.dataset.d));
     run("rsvp", () => B.setRsvp(day, true, g), g ? `Du bringst ${g} ${g === 1 ? "Gast" : "Gäste"} mit.` : "Ohne Gäste.");
   },
   zahl(el) {
