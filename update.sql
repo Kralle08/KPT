@@ -1,11 +1,11 @@
--- KPT – Update vom 08.12.2026 (Stand: Nachmelden bis Donnerstag 18 Uhr, Gäste bis Freitag 12 Uhr,
+-- KPT – Update vom 09.12.2026 (Stand: Nachmelden bis Donnerstag 18 Uhr, Gäste bis Freitag 12 Uhr,
 -- Bewerten ab Freitag 12:30 Uhr,
 -- frühere Essen nachtragen, Teilnehmer von Hand eintragen,
 -- getrennte Einkaufsbeträge bei zwei Köchen, goldener Löffel ab 2027,
 -- Mitteilungen über Supabase, Reaktionen auf Fotos,
 -- Erinnerung zum Bewerten Freitag 18 Uhr,
 -- Vorfreude-Erinnerung Dienstag 19 Uhr, Mitteilungs-Übersicht für Admins,
--- Gäste ohne feste Obergrenze). Einmal im Supabase "SQL Editor" ausführen.
+-- Gäste ohne feste Obergrenze, Admin trägt Koch ein). Einmal im Supabase "SQL Editor" ausführen.
 -- Bringt jede frühere Fassung der Datenbank auf den aktuellen Stand; mehrfaches Ausführen schadet nicht.
 
 alter table public.rsvps add column if not exists late boolean not null default false;
@@ -567,3 +567,34 @@ grant execute on function public.admin_push_overview(), public.test_push(uuid) t
 -- ---------- Gäste ohne feste Obergrenze (technische Grenze 99) ------------
 alter table public.rsvps drop constraint if exists rsvps_guests_check;
 alter table public.rsvps add constraint rsvps_guests_check check (guests between 0 and 99);
+
+-- ---------- Admin: Koch für einen Freitag eintragen -------------------------
+create or replace function public.admin_set_cook(d date, who uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  m meals;
+begin
+  if not is_admin() then raise exception 'Nur für Admins.'; end if;
+  if extract(isodow from d) <> 5 then raise exception 'Gekocht wird freitags.'; end if;
+  if d < berlin_today() then raise exception 'Dieser Freitag ist schon vorbei.'; end if;
+  if not exists (select 1 from profiles where id = who and active) then raise exception 'Mitglied nicht gefunden oder pausiert.'; end if;
+
+  insert into meals (day, cook1) values (d, who) on conflict (day) do nothing;
+  select * into m from meals where day = d for update;
+  if m.cook1 = who or m.cook2 = who then
+    null;
+  elsif m.cook2 is null then
+    update meals set cook2 = who where day = d;
+  else
+    raise exception 'An diesem Freitag kochen schon zwei Personen.';
+  end if;
+
+  -- Wer kocht, isst auch mit (gilt auch nach Anmeldeschluss)
+  perform set_config('kpt.koch', '1', true);
+  insert into rsvps (day, user_id, coming) values (d, who, true)
+  on conflict (day, user_id) do update set coming = true;
+  perform set_config('kpt.koch', '0', true);
+end $$;
+
+revoke execute on function public.admin_set_cook(date, uuid) from public, anon;
+grant execute on function public.admin_set_cook(date, uuid) to authenticated;

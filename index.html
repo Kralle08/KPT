@@ -118,6 +118,8 @@ h2.abschnitt{font-size:20px;font-weight:700;margin:22px 4px 10px}
 .tag b{display:block;font-size:24px;font-weight:800}
 .tag small{font-size:12px;color:var(--grau);font-weight:600}
 .frei{color:var(--grau);font-style:italic}
+.zeile .btn{white-space:nowrap;flex:none}
+.kochplus{width:40px;padding:0;margin-left:-4px}
 .monat{font:700 15px var(--display);color:var(--emaille);margin:20px 6px 8px}
 .leer{text-align:center;color:var(--grau);padding:28px 16px}
 
@@ -441,6 +443,13 @@ function demoBackend() {
       else if (m.cook1 !== "me" && m.cook2 !== "me") throw new Error("An diesem Freitag kochen schon zwei Personen.");
       await this.setRsvp(day, true, 0, true);
     },
+    async setCook(day, who) {
+      const m = db.meals.find(x => x.day === day);
+      if (!m) db.meals.push({ day, cook1: who, cook2: null, title: "", description: "", recipe: "", cost: null });
+      else if (m.cook1 !== who && m.cook2 !== who) { if (m.cook2) throw new Error("An diesem Freitag kochen schon zwei Personen."); m.cook2 = who; }
+      const r = db.rsvps.find(x => x.day === day && x.user_id === who);
+      if (r) r.coming = true; else db.rsvps.push({ day, user_id: who, coming: true, guests: 0, late: false });
+    },
     async release(day, who = "me") {
       const m = db.meals.find(x => x.day === day); if (!m) return;
       if (m.cook1 === who) { if (m.cook2) Object.assign(m, { cook1: m.cook2, cook2: null, cost: m.cost2 ?? null, cost2: null }); else db.meals = db.meals.filter(x => x !== m); }
@@ -564,6 +573,7 @@ function liveBackend() {
     async sendMessage(body) { ok(await sb.from("messages").insert({ user_id: uid, body })); },
     async deleteMessage(id) { ok(await sb.from("messages").delete().eq("id", id)); },
     async claim(day) { ok(await sb.rpc("claim_friday", { d: day })); },
+    async setCook(day, who) { ok(await sb.rpc("admin_set_cook", { d: day, who })); },
     async release(day, who) { ok(await sb.rpc("release_friday", who ? { d: day, who } : { d: day })); },
     async saveMeal(day, f) { ok(await sb.from("meals").update(f).eq("day", day)); },
     async setRsvp(day, coming, guests = 0) {
@@ -716,7 +726,7 @@ function viewStart() {
 function zeileFreitag(day) {
   const m = meal(day);
   const tag = `<span class="tag"><b>${parse(day).getDate()}</b><small>${fmt(day, { month: "short" })}</small></span>`;
-  if (!m) return `<div class="zeile">${tag}<span class="mitte"><span class="frei">Noch frei</span></span><button class="btn klein senf" data-act="claim" data-day="${day}">Ich koche</button></div>`;
+  if (!m) return `<div class="zeile">${tag}<span class="mitte"><span class="frei">Noch frei</span></span><button class="btn klein senf" data-act="claim" data-day="${day}">Ich koche</button>${S.me.is_admin && day >= today() ? `<button class="btn klein hell kochplus" data-act="kochwahl" data-day="${day}" aria-label="Anderes Mitglied als Koch eintragen" title="Anderes Mitglied als Koch eintragen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M18.5 8v6M15.5 11h6"/></svg></button>` : ""}</div>`;
   return `<button class="zeile" data-act="open" data-day="${day}">${tag}<span class="mitte"><b>${esc(cookNames(m))}</b><small>${esc(m.title || "Gericht noch offen")}</small></span>${cooks(m).map(id => avatar(member(id), "s")).join("")}</button>`;
 }
 function viewKalender() {
@@ -808,7 +818,7 @@ function viewRanking() {
 
 // ---------- Blätter: Essen-Detail und Profil ----------
 function viewSheet() {
-  return `<div class="blatt" data-act="zu-aussen"><div class="innen" role="dialog" aria-modal="true">${S.sheet.type === "meal" ? sheetMeal(S.sheet.day) : S.sheet.type === "kasse" ? sheetKasse() : S.sheet.type === "nachtrag" ? sheetNachtrag() : sheetProfil()}</div></div>`;
+  return `<div class="blatt" data-act="zu-aussen"><div class="innen" role="dialog" aria-modal="true">${S.sheet.type === "meal" ? sheetMeal(S.sheet.day) : S.sheet.type === "kasse" ? sheetKasse() : S.sheet.type === "nachtrag" ? sheetNachtrag() : S.sheet.type === "kochwahl" ? sheetKochwahl(S.sheet.day) : sheetProfil()}</div></div>`;
 }
 function sheetMeal(day) {
   const m = meal(day), leiste = `<div class="leiste"><span>${fmtLong(day)}</span><button class="zu" data-act="zu" aria-label="Schließen">×</button></div>`;
@@ -832,7 +842,8 @@ function sheetMeal(day) {
       ${admin && day < today() ? `<button class="btn klein rot" data-act="mealweg" data-day="${day}">Essen löschen</button>` : ""}
       ${cook && future ? `<button class="btn klein rot" data-act="release" data-day="${day}">Als Koch austragen</button>` : ""}
       ${!cook && future && !m.cook2 ? `<button class="btn klein hell" data-act="claim" data-day="${day}">Mitkochen (zu zweit)</button>` : ""}
-      ${!cook && future && S.me.is_admin ? cooks(m).map(id => `<button class="btn klein rot" data-act="release" data-day="${day}" data-who="${id}">${esc(member(id).name)} austragen</button>`).join("") : ""}</div>`;
+      ${admin && future && !m.cook2 ? `<button class="btn klein hell" data-act="kochwahl" data-day="${day}">Zweiten Koch eintragen</button>` : ""}
+      ${future && S.me.is_admin ? cooks(m).filter(id => id !== S.me.id).map(id => `<button class="btn klein rot" data-act="release" data-day="${day}" data-who="${id}">${esc(member(id).name)} austragen</button>`).join("") : ""}</div>`;
   if (future) h += `<div class="block"><h3>Anmeldung</h3>${rsvpBlock(day)}</div>`;
   else {
     const yes = rsvpsOf(day).filter(r => r.coming);
@@ -879,6 +890,16 @@ function sheetMeal(day) {
       ${reaktZeile(p.id)}</div>`; }).join("")}
     <label>Foto hinzufügen<input type="file" accept="image/*" multiple hidden data-day="${day}" id="fotoein"></label></div></div>`;
   return h;
+}
+// Admin: Koch für einen Freitag auswählen
+function sheetKochwahl(day) {
+  const m = meal(day), schon = m ? cooks(m) : [];
+  return `<div class="leiste"><span>${fmtLong(day)}</span><button class="zu" data-act="zu" aria-label="Schließen">×</button></div>
+    <h2 class="titel">${schon.length ? "Zweiten Koch eintragen" : "Koch eintragen"}</h2>
+    ${schon.length ? `<p style="margin:0 0 6px">Es kocht schon: <b>${esc(cookNames(m))}</b>.</p>` : ""}
+    <p style="color:var(--grau);font-size:14.5px;margin:0 0 6px">Tippe auf das Mitglied. Es wird als Koch eingetragen und ist automatisch zum Essen angemeldet.</p>
+    <div class="karte">${activeMembers().filter(x => !schon.includes(x.id)).sort((a, b) => a.name.localeCompare(b.name)).map(x =>
+      `<button class="zeile" data-act="kochsetzen" data-day="${day}" data-who="${x.id}">${avatar(x, "s")}<span class="mitte"><b>${esc(x.name)}</b></span></button>`).join("")}</div>`;
 }
 function sheetNachtrag() {
   const fr = []; let d = addDays(nextFriday(), -7);
@@ -1021,6 +1042,11 @@ const ACT = {
       .catch(e => toast(e.message || "Das hat nicht geklappt.", true));
   },
   pushspaeter() { store.set("kpt-push-spaeter", "1"); render(); },
+  kochwahl(el) { S.sheet = { type: "kochwahl", day: el.dataset.day }; render(); },
+  kochsetzen(el) {
+    const day = el.dataset.day, who = el.dataset.who;
+    run("claim", async () => { await B.setCook(day, who); S.sheet = { type: "meal", day }; }, `${member(who).name} kocht am ${fmt(day, { day: "numeric", month: "long" })}.`);
+  },
   claim(el) {
     const day = el.dataset.day;
     run("claim", async () => { await B.claim(day); S.sheet = { type: "meal", day, edit: true }; }, `Eingetragen: Du kochst am ${fmt(day, { day: "numeric", month: "long" })}.`);

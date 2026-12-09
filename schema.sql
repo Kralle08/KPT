@@ -839,3 +839,34 @@ end $$;
 
 revoke execute on function public.admin_push_overview(), public.test_push(uuid) from public, anon;
 grant execute on function public.admin_push_overview(), public.test_push(uuid) to authenticated;
+
+-- ---------- Admin: Koch für einen Freitag eintragen -------------------------
+create or replace function public.admin_set_cook(d date, who uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  m meals;
+begin
+  if not is_admin() then raise exception 'Nur für Admins.'; end if;
+  if extract(isodow from d) <> 5 then raise exception 'Gekocht wird freitags.'; end if;
+  if d < berlin_today() then raise exception 'Dieser Freitag ist schon vorbei.'; end if;
+  if not exists (select 1 from profiles where id = who and active) then raise exception 'Mitglied nicht gefunden oder pausiert.'; end if;
+
+  insert into meals (day, cook1) values (d, who) on conflict (day) do nothing;
+  select * into m from meals where day = d for update;
+  if m.cook1 = who or m.cook2 = who then
+    null;
+  elsif m.cook2 is null then
+    update meals set cook2 = who where day = d;
+  else
+    raise exception 'An diesem Freitag kochen schon zwei Personen.';
+  end if;
+
+  -- Wer kocht, isst auch mit (gilt auch nach Anmeldeschluss)
+  perform set_config('kpt.koch', '1', true);
+  insert into rsvps (day, user_id, coming) values (d, who, true)
+  on conflict (day, user_id) do update set coming = true;
+  perform set_config('kpt.koch', '0', true);
+end $$;
+
+revoke execute on function public.admin_set_cook(date, uuid) from public, anon;
+grant execute on function public.admin_set_cook(date, uuid) to authenticated;
