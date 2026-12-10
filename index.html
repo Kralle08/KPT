@@ -317,6 +317,7 @@ const ratingsOf = day => S.ratings.filter(r => r.day === day);
 const avg = list => list.length ? list.reduce((s, r) => s + r.spoons, 0) / list.length : 0;
 const wavg = list => list.length ? list.reduce((s, r) => s + (r.gold ? 10 : r.spoons), 0) / list.length : 0;   // Ranking: Gold zählt wie 10
 const golds = list => list.filter(r => r.gold);
+const spaetStart = () => (B.demo ? "2000-01-01" : "2026-11-20");   // erster Freitag nach dem App-Start
 const goldStart = () => (B.demo ? "2026-01-01" : "2027-01-01");
 const goldOpen = day => day >= goldStart() && rateOpen(day) && new Date() < parse(addDays(day, 7));
 const myGold = year => S.ratings.find(r => r.user_id === S.me.id && r.gold && r.day.slice(0, 4) === year);
@@ -778,7 +779,8 @@ function boards() {
     const rs = mine.flatMap(x => ratingsOf(x.day));
     return { m, gekocht: mine.length, n: rs.length, avg: wavg(rs), gold: golds(rs).length,
       gegessen: S.rsvps.filter(r => r.user_id === m.id && r.coming && r.day <= today() && meal(r.day)).length,
-      bewertet: S.ratings.filter(r => r.user_id === m.id).length };
+      bewertet: S.ratings.filter(r => r.user_id === m.id).length,
+      spaet: S.rsvps.filter(r => r.user_id === m.id && r.coming && r.late && r.day >= spaetStart() && r.day <= today() && meal(r.day) && !cooks(meal(r.day)).includes(m.id)).length };
   });
   return {
     beste: { label: "Beste Köche", titel: "Löffelkrone", leer: "Sobald die ersten Bewertungen da sind, steht hier der bestbewertete Koch.",
@@ -792,7 +794,10 @@ function boards() {
     esser: { label: "Treueste Esser", titel: "Stammgast", leer: "Noch keine Anmeldungen.",
       rows: per.filter(p => p.gegessen).sort((a, b) => b.gegessen - a.gegessen).map(p => ({ m: p.m, big: p.gegessen + "×", small: "mitgegessen" })) },
     kritiker: { label: "Fleißigste Bewerter", titel: "Chefkritiker", leer: "Noch keine Bewertungen.",
-      rows: per.filter(p => p.bewertet).sort((a, b) => b.bewertet - a.bewertet).map(p => ({ m: p.m, big: p.bewertet + "×", small: "bewertet" })) }
+      rows: per.filter(p => p.bewertet).sort((a, b) => b.bewertet - a.bewertet).map(p => ({ m: p.m, big: p.bewertet + "×", small: "bewertet" })) },
+    spaet: { label: "⏳ Last-Minute-Esser", titel: "⏳ Goldene Sanduhr", leer: "Noch hat sich niemand nach Mittwoch angemeldet. Vorbildlich!",
+      hinweis: "Mit Augenzwinkern: Wer sich erst nach der Mittwochsfrist anmeldet, sammelt Sanduhren. Wer spät als Koch einspringt, zählt nicht, der rettet ja den Freitag. Gezählt wird ab dem 20. November 2026.",
+      rows: per.filter(p => p.spaet).sort((a, b) => b.spaet - a.spaet || a.m.name.localeCompare(b.m.name)).map(p => ({ m: p.m, big: p.spaet + "×", small: "nachgemeldet" })) }
   };
 }
 function viewRanking() {
@@ -813,7 +818,7 @@ function viewRanking() {
     ${rest.length ? `<div class="karte">${rest.map((r, i) => `<${r.day ? `button data-act="open" data-day="${r.day}"` : "div"} class="zeile"><span class="platz">${i + 2}</span>${avatar(r.m)}
       <span class="mitte"><b>${esc(r.name || r.m.name)}</b>${r.sub ? `<small>${r.sub}</small>` : r.sp ? `<small>${spoons(r.sp)}</small>` : ""}</span>
       <span class="wert-r"><b>${r.big}</b>${r.small}</span></${r.day ? "button" : "div"}>`).join("")}</div>` : ""}
-    <p class="hinweis">Gezählt werden alle Freitage bis heute. Bei zwei Köchen zählt das Essen für beide. Ein goldener Löffel zählt wie 10 Kochlöffel.</p>`;
+    <p class="hinweis">${b.hinweis || "Gezählt werden alle Freitage bis heute. Bei zwei Köchen zählt das Essen für beide. Ein goldener Löffel zählt wie 10 Kochlöffel."}</p>`;
 }
 
 // ---------- Blätter: Essen-Detail und Profil ----------
