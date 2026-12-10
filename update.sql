@@ -1,11 +1,11 @@
--- KPT – Update vom 09.12.2026 (Stand: Nachmelden bis Donnerstag 18 Uhr, Gäste bis Freitag 12 Uhr,
+-- KPT – Update vom 10.12.2026 (Stand: Nachmelden bis Donnerstag 18 Uhr, Gäste bis Freitag 12 Uhr,
 -- Bewerten ab Freitag 12:30 Uhr,
 -- frühere Essen nachtragen, Teilnehmer von Hand eintragen,
 -- getrennte Einkaufsbeträge bei zwei Köchen, goldener Löffel ab 2027,
 -- Mitteilungen über Supabase, Reaktionen auf Fotos,
 -- Erinnerung zum Bewerten Freitag 18 Uhr,
 -- Vorfreude-Erinnerung Dienstag 19 Uhr, Mitteilungs-Übersicht für Admins,
--- Gäste ohne feste Obergrenze, Admin trägt Koch ein). Einmal im Supabase "SQL Editor" ausführen.
+-- Gäste ohne feste Obergrenze, Admin trägt Koch ein, Goldene Sanduhr). Einmal im Supabase "SQL Editor" ausführen.
 -- Bringt jede frühere Fassung der Datenbank auf den aktuellen Stand; mehrfaches Ausführen schadet nicht.
 
 alter table public.rsvps add column if not exists late boolean not null default false;
@@ -598,3 +598,52 @@ end $$;
 
 revoke execute on function public.admin_set_cook(date, uuid) from public, anon;
 grant execute on function public.admin_set_cook(date, uuid) to authenticated;
+
+-- ---------- Goldene Sanduhr: nur eigene Anmeldungen nach Mittwoch zählen -------
+-- "late" markiert jede Änderung nach Mittwoch (auch zusätzliche Gäste) und bleibt für die Anzeige.
+-- "late_self" ist nur gesetzt, wenn sich das Mitglied selbst nach Mittwoch angemeldet hat.
+do $$ begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'rsvps' and column_name = 'late_self') then
+    alter table public.rsvps add column late_self boolean not null default false;
+    -- Bisher ließ sich das nicht unterscheiden: Einträge mit Gästen gelten als Gäste-Nachmeldung
+    update public.rsvps set late_self = true where late and coming and guests = 0;
+  end if;
+end $$;
+
+create or replace function public.rsvps_before() returns trigger
+language plpgsql as $$
+begin
+  if coalesce(current_setting('kpt.koch', true), '') in ('1', '2') then   -- 1: "Ich koche" oder Admin, 2: Nachtrag durch Admin
+    new.late := current_setting('kpt.koch', true) = '1' and not public.rsvp_soft_open(new.day);
+    new.late_self := case when tg_op = 'UPDATE' then old.late_self and new.coming else false end;
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    if not public.rsvp_open(new.day) then
+      raise exception 'Die Anmeldung ist geschlossen.';
+    end if;
+    new.late := not public.rsvp_soft_open(new.day);
+    new.late_self := new.late and new.coming;
+    return new;
+  end if;
+  if new.coming = old.coming and new.guests = old.guests then
+    new.late := old.late;
+    new.late_self := old.late_self;
+    return new;
+  end if;
+  if public.rsvp_soft_open(new.day) then                              -- bis Mittwoch: alles frei
+    new.late := false;
+    new.late_self := false;
+    return new;
+  end if;
+  if old.coming and not new.coming then
+    raise exception 'Nach Mittwoch geht nur noch Nachmelden, Absagen nicht mehr.';
+  end if;
+  if new.coming <> old.coming and not public.rsvp_open(new.day) then  -- ab Donnerstag 18 Uhr: nur noch Gäste
+    raise exception 'Die Anmeldung ist geschlossen.';
+  end if;
+  new.late := old.late or new.coming <> old.coming or new.guests > old.guests;
+  new.late_self := old.late_self or (new.coming and not old.coming);
+  return new;
+end $$;

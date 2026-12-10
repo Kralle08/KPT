@@ -196,7 +196,7 @@ form.senden textarea{flex:1;min-height:46px;max-height:120px;padding:11px 14px;b
 form.senden button{width:46px;height:46px;border-radius:50%;background:var(--senf);flex:none;display:grid;place-items:center}
 
 /* Ranking */
-.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:none}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 12px 10px 2px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
 .chips button{flex:none;padding:8px 14px;border-radius:99px;background:#fff;box-shadow:0 0 0 1px var(--linie);font-weight:600;font-size:14.5px}
 .chips button[aria-pressed="true"]{background:var(--emaille);color:#fff;box-shadow:none}
@@ -646,6 +646,10 @@ function render() {
     <nav class="tabs" aria-label="Bereiche">${TABS.map(([id, label]) => `<button data-act="tab" data-tab="${id}" ${S.tab === id ? 'aria-current="page"' : ""}>${ICON[id]}${label}${id === "chat" && unread ? '<span class="dot"></span>' : ""}</button>`).join("")}</nav>
   </div>${S.sheet ? viewSheet() : ""}`;
   navHoehe();
+  const chips = $(".chips");
+  if (chips) { chips.scrollLeft = S.chipX || 0; const an = chips.querySelector('[aria-pressed="true"]');
+    if (an) { const c = chips.getBoundingClientRect(), r = an.getBoundingClientRect();
+      if (r.left < c.left) chips.scrollLeft += r.left - c.left - 12; else if (r.right > c.right) chips.scrollLeft += r.right - c.right + 12; } }
   if (blattPos) { const n = $(".blatt .innen"); if (n) { n.style.animation = "none"; n.scrollTop = blattPos; } }
   if (S.tab === "chat" && !S.sheet) { scrollChat(); if (S.messages.length) store.set("kpt-gelesen", String(S.messages.at(-1).id)); }
 }
@@ -780,7 +784,7 @@ function boards() {
     return { m, gekocht: mine.length, n: rs.length, avg: wavg(rs), gold: golds(rs).length,
       gegessen: S.rsvps.filter(r => r.user_id === m.id && r.coming && r.day <= today() && meal(r.day)).length,
       bewertet: S.ratings.filter(r => r.user_id === m.id).length,
-      spaet: S.rsvps.filter(r => r.user_id === m.id && r.coming && r.late && r.day >= spaetStart() && r.day <= today() && meal(r.day) && !cooks(meal(r.day)).includes(m.id)).length };
+      spaet: S.rsvps.filter(r => r.user_id === m.id && r.coming && (r.late_self ?? r.late) && r.day >= spaetStart() && r.day <= today() && meal(r.day) && !cooks(meal(r.day)).includes(m.id)).length };
   });
   return {
     beste: { label: "Beste Köche", titel: "Löffelkrone", leer: "Sobald die ersten Bewertungen da sind, steht hier der bestbewertete Koch.",
@@ -795,9 +799,17 @@ function boards() {
       rows: per.filter(p => p.gegessen).sort((a, b) => b.gegessen - a.gegessen).map(p => ({ m: p.m, big: p.gegessen + "×", small: "mitgegessen" })) },
     kritiker: { label: "Fleißigste Bewerter", titel: "Chefkritiker", leer: "Noch keine Bewertungen.",
       rows: per.filter(p => p.bewertet).sort((a, b) => b.bewertet - a.bewertet).map(p => ({ m: p.m, big: p.bewertet + "×", small: "bewertet" })) },
-    spaet: { label: "⏳ Last-Minute-Esser", titel: "⏳ Goldene Sanduhr", leer: "Noch hat sich niemand nach Mittwoch angemeldet. Vorbildlich!",
-      hinweis: "Mit Augenzwinkern: Wer sich erst nach der Mittwochsfrist anmeldet, sammelt Sanduhren. Wer spät als Koch einspringt, zählt nicht, der rettet ja den Freitag. Gezählt wird ab dem 20. November 2026.",
-      rows: per.filter(p => p.spaet).sort((a, b) => b.spaet - a.spaet || a.m.name.localeCompare(b.m.name)).map(p => ({ m: p.m, big: p.spaet + "×", small: "nachgemeldet" })) }
+    spaet: { label: "⏳ Spätzünder", titel: "⏳ Die Goldene Sanduhr", leer: "Alle pünktlich. Wer seid ihr, und was habt ihr mit dem KPT gemacht?",
+      hinweis: "Mit Augenzwinkern: Wer sich selbst erst nach der Mittwochsfrist anmeldet, sammelt Sanduhren. Gäste, Admin-Einträge und Köche, die spontan den Freitag retten, zählen nicht. Gezählt wird ab dem 20. November 2026.",
+      rows: (() => {
+        const rang = n => n >= 6 ? "Fristignorant" : n >= 4 ? "Last-Minute-Legende" : n === 3 ? "Fristmuffel" : n === 2 ? "Kurzentschlossen" : "Spätzünder";
+        const sprueche = ["Hält die Mittwochsfrist eher für eine Empfehlung.", "Plant spontan. Sehr spontan.", "Der Kalender kennt den Mittwoch, er nicht.",
+          "Kommt nicht zu spät, alle anderen sind nur zu früh.", "Lebt nach dem Motto: Gekocht wird ja eh."];
+        const rows = per.filter(p => p.spaet).sort((a, b) => b.spaet - a.spaet || a.m.name.localeCompare(b.m.name))
+          .map(p => ({ m: p.m, n: p.spaet, big: p.spaet + "×", small: "zu spät", sub: rang(p.spaet) }));
+        if (rows[0]) rows[0].sub = `${rang(rows[0].n)}<br><i>„${sprueche[hash(rows[0].m.id + today().slice(0, 7)) % sprueche.length]}“</i>`;
+        return rows;
+      })() }
   };
 }
 function viewRanking() {
@@ -1021,7 +1033,7 @@ const ACT = {
     if (el.dataset.sure !== "1") { el.dataset.sure = "1"; el.textContent = "Mit allen Bewertungen löschen?"; return; }
     const day = el.dataset.day; run("mealweg", async () => { await B.deleteMeal(day); S.sheet = null; }, "Essen gelöscht.");
   },
-  board(el) { S.board = el.dataset.b; render(); },
+  board(el) { S.chipX = el.parentElement.scrollLeft; S.board = el.dataset.b; render(); },
   kasse() { S.sheet = { type: "kasse" }; render(); },
   rsvp(el) {
     const day = el.dataset.day, v = el.dataset.v === "1";
