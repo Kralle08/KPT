@@ -784,7 +784,7 @@ function boards() {
     return { m, gekocht: mine.length, n: rs.length, avg: wavg(rs), gold: golds(rs).length,
       gegessen: S.rsvps.filter(r => r.user_id === m.id && r.coming && r.day <= today() && meal(r.day)).length,
       bewertet: S.ratings.filter(r => r.user_id === m.id).length,
-      spaet: S.rsvps.filter(r => r.user_id === m.id && r.coming && (r.late_self ?? r.late) && r.day >= spaetStart() && r.day <= today() && meal(r.day) && !cooks(meal(r.day)).includes(m.id)).length };
+      spaet: S.rsvps.filter(r => r.user_id === m.id && r.coming && (r.late_self ?? r.late) && r.day >= spaetStart() && meal(r.day) && !cooks(meal(r.day)).includes(m.id)).length };
   });
   return {
     beste: { label: "Beste Köche", titel: "Löffelkrone", leer: "Sobald die ersten Bewertungen da sind, steht hier der bestbewertete Koch.",
